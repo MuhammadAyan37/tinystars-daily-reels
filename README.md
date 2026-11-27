@@ -59,6 +59,14 @@ It is built the way the most-viewed films of this kind are. The title is on scre
 
 Each part of the day arrives through a bank of clouds that rises across the picture with the purple sky behind it. The song is "Children" by BombinSound (152 BPM); every cut lands on its beat, and the film jumps from the end of one chorus phrase to the same place in the last chorus, so it ends on the song's own final hit.
 
+The finished picture can carry another song without being rendered again. `dayfilm.py --song bright --remix --all` does three things:
+
+- It stretches the song a few percent, pitch kept, until three of its beats last four of the film's (five last eight for a slower song), so every cut still lands on one of its beats.
+- It plays the part of the song that suits each part of the day: a quiet opening under the title, the band coming in with the morning, and the song's own ending on "Book a tour".
+- It puts the new sound under the picture, which is copied as it is, not encoded again. The privacy scan of the picture therefore still holds.
+
+Three songs are set up: `bright` (upbeat guitar pop), `piano` (soft piano) and `big` (cinematic). Every mix reaches -14 LUFS on one steady gain. A fast limiter first takes down the few transient tips that would otherwise make the normaliser ride the level and lift the quiet opening.
+
 `dayfilm.py` makes two versions from one timeline:
 
 | Version | File | Format |
@@ -279,6 +287,7 @@ uv pip install --python .venv/Scripts/python.exe -r requirements.txt
 .venv/Scripts/python.exe -I edits/updates.py               # the ad in all three versions
 .venv/Scripts/python.exe -I edits/dayfilm.py --stills 1 9 22  # the day film: check frames (add --tv for the TV layout)
 .venv/Scripts/python.exe -I edits/dayfilm.py --all          # the day film, phone and TV (no flag: phone only; --tv: TV only)
+.venv/Scripts/python.exe -I edits/dayfilm.py --song bright --remix --all  # the finished day film with another song (bright, piano or big): no new render
 .venv/Scripts/python.exe -I edits/photos.py g02 g21 g18 IMG_8880_S  # the picture ad's photos, blurred where anyone is in them
 .venv/Scripts/python.exe -I edits/offer.py                 # the picture ad: feed, story and TV
 .venv/Scripts/python.exe -I edits/photos.py IMG_1294 IMG_1291 IMG_1286 IMG_1308 IMG_1310  # the new room's photos
@@ -303,9 +312,9 @@ The logo in `tools/fetch_assets.py` is the small one from the website. Put a lar
 ## Tech stack
 
 - **Python** with NumPy, OpenCV (YuNet face detection, optical-flow slow motion, compositing) and Pillow (lettering and graphics, `pillow-heif` for iPhone photos)
-- **FFmpeg** for H.264/AAC encoding and two-pass EBU R128 loudness normalisation
+- **FFmpeg** for H.264/AAC encoding, two-pass EBU R128 loudness normalisation, and its Rubber Band filter for fitting a song's tempo to a finished cut
 - **Fonts:** Instrument Serif for the big words and Inter Tight for small print (plus Manrope, Plus Jakarta Sans, Outfit, Sora, DM Sans, Fraunces, Bricolage Grotesque, Unbounded and Caveat for the offer samples), plus Crimson Pro Italic for the ad's closing line and Inter (the website's own typeface) for the day film, all from Google Fonts (OFL). The ad's emoji come from Segoe UI Emoji, which ships with Windows.
-- **Music:** "Cinematic Corporate" by alex-morgan on [Pixabay](https://pixabay.com/music/corporate-cinematic-corporate-556231/) for "Nothing", and "Acoustic Upbeat" by OctoSound on [Pixabay](https://pixabay.com/music/happy-childrens-tunes-acoustic-upbeat-301015/) for the ad, and "Children" by BombinSound on Pixabay (track 490552) for the day film (Pixabay Content License). Put the day film's song at `source/music/children_bombinsound_490552.mp3`. The brush, boom, chime, whoosh and pop sounds are made in `film.py`, `updates.py` and `dayfilm.py`.
+- **Music:** "Cinematic Corporate" by alex-morgan on [Pixabay](https://pixabay.com/music/corporate-cinematic-corporate-556231/) for "Nothing", and "Acoustic Upbeat" by OctoSound on [Pixabay](https://pixabay.com/music/happy-childrens-tunes-acoustic-upbeat-301015/) for the ad, and "Children" by BombinSound on Pixabay (track 490552) for the day film (Pixabay Content License). Put the day film's song at `source/music/children_bombinsound_490552.mp3`. Its three other songs are Pixabay tracks 513147 (JonasBlakewood), 141839 (AlbanGogh) and 614903 (Kulakovka), under the file names in `dayfilm.py`. The brush, boom, chime, whoosh and pop sounds are made in `film.py`, `updates.py` and `dayfilm.py`.
 
 ## License
 

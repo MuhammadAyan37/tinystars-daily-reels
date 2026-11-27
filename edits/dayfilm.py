@@ -19,11 +19,14 @@ it. The song is "Children" by BombinSound (Pixabay), 152 BPM; every cut lands on
 
 Only the blurred working copies from blur.py are ever read here, so no effect can touch an unblurred face.
 
-Usage: python -I edits/dayfilm.py [--tv | --all] [--stills t t ...] [--audio]
+Usage: python -I edits/dayfilm.py [--tv | --all] [--song NAME [--remix]] [--audio] [--stills t t ...]
   -> exports/day_reel.mp4 and day_cover.jpg (1080x1920), exports/day_tv.mp4 (1920x1080, full screen)
      (no flag makes the phone version, --tv the TV one, --all both)
+     --song bright | piano | big uses another song (its files are day_reel_bright.mp4 and so on); with --remix the
+     song goes under the picture already rendered, which is copied as it is
 """
 import gc
+import json
 import math
 import subprocess
 import sys
@@ -33,12 +36,13 @@ import cv2
 import numpy as np
 import soundfile as sf
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from scipy.ndimage import minimum_filter1d, uniform_filter1d
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import updates as U  # noqa: E402  (the footage reader, the camera and the grade; it also sets the frame size)
 from lib import (FPS, ROOT, blit, clamp01, decode, ease_in_out, ease_out_back, ease_out_cubic, encode,  # noqa: E402
-                 hash01, lettering, logo_image, loudness_normalise, phone_copy, render_frames, rise, rounded_mask,
-                 to_sprite)
+                 hash01, lettering, logo_image, loudness_normalise, phone_copy, remux, render_frames, rise,
+                 rounded_mask, to_sprite)
 
 FMT, W, H = U.FMT, U.W, U.H
 EXPORTS = ROOT / "exports"
@@ -54,15 +58,47 @@ RIM = (112, 170, 240)       # the blue line around its clouds
 WHITE = (255, 255, 255)
 
 # ---------- the song ----------
-# "Children" by BombinSound: 152 BPM. The grid was measured from the file: a 16-beat quiet opening, then the band.
-SONG = "children_bombinsound_490552.mp3"
+# The picture is cut on the grid of the first song, "Children" by BombinSound: 152 BPM, measured from the file.
 BEAT = 0.3947173
-FIRST_BEAT = -0.0920756
-# (first film beat, first song beat, beats): the title plays over the end of the quiet opening, the band comes in with
-# the morning, and outside play jumps to the last chorus, which runs into the final hit (song beat 208, film beat 72)
-PARTS = [(0, 8, 8), (8, 16, 48), (56, 192, 24)]
 HIT = 72
 TOTAL_BEATS = 80
+# Another song can go under the same picture. It is stretched a few percent, pitch kept, until `per` of its beats last
+# one film beat (3 song beats to 4 film beats for a song near 114 BPM, 5 to 8 near 95 BPM). Then every cut still lands
+# on one of its beats or half-beats, and the parts chosen below put its own ending on the hit at film beat 72.
+#   beat    seconds per beat, measured in the file
+#   first   its first downbeat in seconds, measured in the song as it is used (after the stretch)
+#   parts   (first film beat, first song beat, film beats): which part of the song plays where
+#   shift   semitones that move the chimes into the song's key
+#   notes   the pops, in its key (Hz): the title, the bike arriving, the two that mark the times, the final hit
+SONGS = {
+    # the title plays over the end of a quiet opening, the band comes in with the morning, and outside play jumps to
+    # the last chorus, which runs into the final hit (song beat 208)
+    "children": dict(file="children_bombinsound_490552.mp3", beat=0.3947173, first=-0.0920756, per=1.0,
+                     parts=[(0, 8, 8), (8, 16, 48), (56, 192, 24)],
+                     shift=0, notes=(660.0, 988.0, 880.0, 784.0, 1046.5)),
+    # bright guitar pop in D, 120 BPM: the end of its opening under the title (its own drum fill brings the band in
+    # with the morning), outside play on the last three bars of the final chorus, and its last chord as the hit
+    "bright": dict(file="uplifting_jonasblakewood_513147.mp3", beat=0.5, first=0.1555, per=0.75,
+                   parts=[(0, 34, 56), (56, 356, 16), (72, 384, 8)],
+                   shift=-5, notes=(660.0, 988.0, 880.0, 784.0, 1174.66)),
+    # gentle piano in E, 116 BPM: piano alone under the title, a light beat joins with the morning, outside play on
+    # the last three bars before that beat stops, which it does on the hit, leaving the piano
+    "piano": dict(file="childhood_nostalgia_albangogh_141839.mp3", beat=60 / 115.98, first=0.2973, per=0.75,
+                  parts=[(0, 58, 56), (56, 176, 24)],
+                  shift=-3, notes=(659.26, 987.77, 880.0, 830.61, 1318.51)),
+    # big and cinematic in E, 92 BPM: its low boom on the first frame and a held breath under the title (two beats of
+    # the quiet tail play twice to fill it), the full band drops in with the morning, and its final boom is the hit
+    "big": dict(file="uplifting_positive_kulakovka_614903.mp3", beat=60 / 92.0, first=0.6714, per=0.625,
+                parts=[(0, 64, 4.8), (4.8, 66, 3.2), (8, 68, 64), (72, 220, 8)],
+                shift=-3, notes=(659.26, 987.77, 880.0, 830.61, 1318.51)),
+}
+SONG = sys.argv[sys.argv.index("--song") + 1] if "--song" in sys.argv else "children"
+if SONG not in SONGS:
+    raise SystemExit(f"--song must be one of: {', '.join(SONGS)}")
+BASE = OUT  # the rendered picture; another song's files carry its name after it
+if SONG != "children":
+    OUT = f"{OUT}_{SONG}"
+MUSIC_RMS = 0.134  # the level every song is set to under the effects (the first song's own, from its file)
 
 
 def bt(k):
@@ -566,41 +602,102 @@ def pop(sr, f0=880.0):
     return np.stack([y, y], 1).astype(np.float32)
 
 
+def fitted(song):
+    """The song as it goes under the film: stretched, pitch kept, so `per` of its beats last one film beat."""
+    src = ROOT / "source" / "music" / song["file"]
+    tempo = song["beat"] * song["per"] / BEAT
+    if abs(tempo - 1) < 1e-4:
+        return src
+    out = ROOT / "work" / f"day_song_{SONG}.wav"
+    if not out.exists():
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-af",
+                        f"rubberband=tempo={tempo:.7f}:pitchq=quality:channels=together", "-ar", "48000", "-ac", "2",
+                        "-c:a", "pcm_f32le", str(out)], check=True)
+    return out
+
+
+def music(r, sr):
+    """The song's parts laid along the film. A part starts a moment before its first beat, and the join is a short
+    crossfade that is over before that beat sounds, so a jump inside the song never smears a drum hit. Each beat
+    sounds 12 ms after its cut: sound that trails the picture a little reads as on time, sound that leads does not."""
+    s = SONGS[SONG]
+    src = fitted(s)
+    sb = BEAT / s["per"]  # one song beat, in film time
+    n = int(math.ceil(r.total * sr))
+    out = np.zeros((n, 2), np.float32)
+    lag, lead, xf = 0.012, 0.045, int(0.03 * sr)
+    for k, (b_film, b_song, beats) in enumerate(s["parts"]):
+        last = k == len(s["parts"]) - 1
+        pre = lead if k else lag  # nothing comes before the film's first frame
+        at = bt(b_film) + lag - pre
+        length = r.total - at if last else beats * BEAT + pre - lead + xf / sr
+        m = decode(src, max(0.0, s["first"] + b_song * sb - pre), length + 0.05)[:int(round(length * sr))]
+        fin = xf if k else int(0.006 * sr)
+        m[:fin] *= np.linspace(0, 1, fin)[:, None]
+        if not last:
+            m[-xf:] *= np.linspace(1, 0, xf)[:, None]
+        i = int(round(at * sr))
+        j = min(n, i + len(m))
+        out[i:j] += m[:j - i]
+    body = out[int(bt(8) * sr):int(bt(HIT) * sr)]
+    level = float(np.sqrt((body ** 2).mean()))
+    print(f"{SONG}: music level {level:.4f}", flush=True)
+    if MUSIC_RMS:
+        out *= MUSIC_RMS / level
+    return out
+
+
+def ease_peaks(raw, mix, sr):
+    """Let the mix reach -14 LUFS on one steady gain. At that gain a few transient tips (a fraction of a millisecond
+    each) would pass -1.5 dB, and the normaliser would then ride the level through the film instead, lifting the quiet
+    opening toward the rest. A fast look-ahead limiter takes just those tips down first."""
+    w = int(0.004 * sr) | 1
+    spare = 1.0  # dB kept for peaks that fall between samples
+    for _ in range(4):  # easing peaks takes a little loudness away, so a dense mix needs a second look
+        probe = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(raw), "-af",
+                                "loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json", "-f", "null", "-"],
+                               capture_output=True, text=True).stderr
+        mm = json.loads(probe[probe.rindex("{"):probe.rindex("}") + 1])
+        need = -14.0 - float(mm["input_i"])
+        if float(mm["input_tp"]) + need <= -1.6:
+            return
+        gain = np.minimum(1.0, 10 ** ((-1.5 - need - spare) / 20) / np.maximum(np.abs(mix).max(1), 1e-9))
+        gain = uniform_filter1d(minimum_filter1d(gain, w), w)  # down before the tip arrives, back up after it
+        mix *= gain[:, None].astype(np.float32)
+        print(f"{SONG}: eased {int((gain < 0.999).sum() / sr * 1000)} ms of peaks, the most by "
+              f"{-20 * math.log10(gain.min()):.1f} dB", flush=True)
+        sf.write(str(raw), mix, sr, subtype="FLOAT")
+        spare += 0.4
+
+
 def build_audio(r):
     sr = 48000
-    n = int(math.ceil(r.total * sr))
-    mix = np.zeros((n, 2), np.float32)
-    song = ROOT / "source" / "music" / SONG
-    xf = int(0.03 * sr)
-    for b_film, b_song, beats in PARTS:
-        start = max(0.0, FIRST_BEAT + b_song * BEAT - 0.012)
-        m = decode(song, start, beats * BEAT + 0.05)[:int(beats * BEAT * sr) + xf]
-        m[:xf] *= np.linspace(0, 1, xf)[:, None]
-        m[-xf:] *= np.linspace(1, 0, xf)[:, None]
-        i = int(bt(b_film) * sr)
-        j = min(n, i + len(m))
-        mix[i:j] += m[:j - i]
+    s = SONGS[SONG]
+    mix = music(r, sr)
+    n = len(mix)
 
     def add(x, at, db):
         i = int(max(0, at) * sr)
         j = min(n, i + len(x))
         mix[i:j] += x[:j - i] * 10 ** (db / 20)
 
+    title, arrive, mark_a, mark_b, hit = s["notes"]
     wh = whoosh(sr, SWEEP + 0.1)
     for k, (b, *_rest) in enumerate(CHAPTERS):
         add(wh, bt(b) - SWEEP / 2 - 0.03, -15)
-        add(pop(sr, 784.0 if k % 2 else 880.0), bt(b) + 0.2, -15)
-        add(U.chime(sr, k), bt(b) + 0.22, -21)
+        add(pop(sr, mark_b if k % 2 else mark_a), bt(b) + 0.2, -15)
+        add(U.chime(sr, k, s["shift"]), bt(b) + 0.22, -21)
     add(wh, bt(END_AT) - SWEEP / 2 - 0.03, -15)
-    add(pop(sr, 660.0), 0.05, -16)
-    add(U.shimmer(sr), 0.1, -22)
-    add(pop(sr, 988.0), r.by_key["arrive"]["t0"], -18)
-    add(pop(sr, 1046.5), bt(HIT) - 0.02, -12)
-    add(U.shimmer(sr), bt(HIT), -15)
+    add(pop(sr, title), 0.05, -16)
+    add(U.shimmer(sr, s["shift"]), 0.1, -22)
+    add(pop(sr, arrive), r.by_key["arrive"]["t0"], -18)
+    add(pop(sr, hit), bt(HIT) - 0.02, -12)
+    add(U.shimmer(sr, s["shift"]), bt(HIT), -15)
     tail = int(0.7 * sr)
     mix[-tail:] *= np.linspace(1, 0, tail)[:, None] ** 1.5
     raw = ROOT / "work" / f"{OUT}_mix_raw.wav"
     sf.write(str(raw), mix, sr, subtype="FLOAT")
+    ease_peaks(raw, mix, sr)
     out = raw.with_name(f"{OUT}_mix.wav")
     loudness_normalise(raw, out)
     return out
@@ -614,7 +711,7 @@ def main():
         out.mkdir(parents=True, exist_ok=True)
         for arg in sys.argv[sys.argv.index("--stills") + 1:]:
             if arg.startswith("--"):
-                continue
+                break
             t = float(arg)
             fr = (np.clip(r.frame(t), 0, 1) * 255 + 0.5).astype(np.uint8)
             Image.fromarray(fr).save(out / f"t{t:06.2f}.jpg", quality=92)
@@ -622,6 +719,15 @@ def main():
         return
     if "--audio" in sys.argv:
         print(build_audio(r))
+        return
+    rest = [a for a in sys.argv[1:] if a != "--all"]
+    if "--remix" in sys.argv:  # the picture already rendered, with this song under it: no new render
+        audio = build_audio(r)
+        for size in ("", "_phone"):
+            if (EXPORTS / f"{BASE}{size}.mp4").exists():
+                remux(EXPORTS / f"{BASE}{size}.mp4", audio, EXPORTS / f"{OUT}{size}.mp4")
+        if FMT == "phone" and "--all" in sys.argv:
+            subprocess.run([sys.executable, "-I", __file__, "--tv", *rest], check=True)
         return
     EXPORTS.mkdir(exist_ok=True)
     if FMT == "phone":
@@ -639,7 +745,7 @@ def main():
         if video.stat().st_size > 29 * 2 ** 20:
             phone_copy(video, EXPORTS / f"{OUT}_phone.mp4")
         if "--all" in sys.argv:
-            subprocess.run([sys.executable, "-I", __file__, "--tv"], check=True)
+            subprocess.run([sys.executable, "-I", __file__, "--tv", *rest], check=True)
 
 
 if __name__ == "__main__":

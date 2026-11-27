@@ -678,12 +678,13 @@ class Renderer:
 
 
 # ---------- sound ----------
-def chime(sr, seed=0):
-    """The update arriving: two soft bell notes, G6 then D7, in the song's key."""
+def chime(sr, seed=0, shift=0):
+    """The update arriving: two soft bell notes, G6 then D7, in the song's key (shift: semitones, for another key)."""
     n = int(1.4 * sr)
     t = np.arange(n, dtype=np.float32) / sr
     y = np.zeros(n, np.float32)
     for at, f, g in ((0.0, 1567.98, 1.0), (0.085, 2349.32, 0.8)):
+        f *= 2 ** (shift / 12)
         k = np.clip(t - at, 0, None)
         env = np.exp(-k * 7.0) * np.clip(k / 0.003, 0, 1) * (t >= at)
         tone = np.sin(2 * np.pi * f * k) + 0.18 * np.sin(2 * np.pi * f * 2.76 * k) * np.exp(-k * 14) + 0.06 * np.sin(2 * np.pi * f * 5.4 * k) * np.exp(-k * 22)
@@ -697,12 +698,13 @@ def chime(sr, seed=0):
     return np.stack([left, right], 1).astype(np.float32) * 0.5
 
 
-def shimmer(sr):
+def shimmer(sr, shift=0):
     n = int(1.8 * sr)
     t = np.arange(n, dtype=np.float32) / sr
     y = np.zeros(n, np.float32)
     rng = np.random.default_rng(4)
     for f in (1567.98, 1975.53, 2349.32, 3135.96):
+        f *= 2 ** (shift / 12)
         at = rng.uniform(0, 0.3)
         k = np.clip(t - at, 0, None)
         y += np.sin(2 * np.pi * f * k).astype(np.float32) * np.exp(-k * 4.5).astype(np.float32) * (t > at)
