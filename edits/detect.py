@@ -139,6 +139,11 @@ def main():
             gray = cv2.cvtColor(cv2.resize(fr, (w // 4, h // 4), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
             motion.append([[1, 0, 0], [0, 1, 0]] if prev is None else camera_motion(prev, gray, 4))
             prev = gray
+        want = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=nb_frames",
+                               "-of", "csv=p=0", str(path)], capture_output=True, text=True).stdout.strip().strip(",")
+        if want.isdigit() and i + 1 < int(want) - 1:
+            # the decoder stopped early (killed, or out of memory): a short scan would leave faces unblurred
+            raise SystemExit(f"{name}: read {i + 1} of {want} frames; nothing saved, run it again")
         out.write_text(json.dumps({"n": i + 1, "w": w, "h": h, "dets": result, "motion": motion}))
         hits = sum(len(v) for v in result.values())
         print(f"{name}: {i + 1} frames, {hits} detections, {time.time() - t0:.0f} s", flush=True)

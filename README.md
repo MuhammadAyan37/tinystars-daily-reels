@@ -42,6 +42,35 @@ Older updates stack up behind the new one, and the last one is the invitation: *
 
 Ad copy and setup notes are in [`exports/updates_ad.md`](exports/updates_ad.md).
 
+## The third film: "Come spend a day with us"
+
+A 32-second film of one day at the daycare, dressed in the look of its own website ([tinystars.ca](https://tinystars.ca)): the hero's deep purple sky, rounded gold stars, white clouds with a blue rim, and Inter ExtraBold.
+
+It is built the way the most-viewed films of this kind are. The title is on screen from the first frame, over something moving. The day runs in order, with the time above each activity. No shot stays longer than two or three seconds.
+
+- **The hook:** a trike glides past the playhouse and a balance bike rides straight at the camera, under "Come spend a day with us at Tiny Stars Daycare".
+- **8:30 AM, Morning play:** busy boards, the play kitchen, then four quick looks around the room.
+- **9:30 AM, Bottles & books:** the infant room.
+- **10:15 AM, Circle time.**
+- **10:45 AM, Music & movement:** three shots of the dance.
+- **12:00 PM, Lunch time:** the cart arrives, and everybody eats.
+- **2:30 PM, Outside play:** the turf yard, a balance bike and a trike, on the song's last chorus.
+- **The closing card:** the website's starry sky, the logo, the tagline, and "Book a tour" landing on the song's final hit.
+
+Each part of the day arrives through a bank of clouds that rises across the picture with the purple sky behind it. The song is "Children" by BombinSound (152 BPM); every cut lands on its beat, and the film jumps from the end of one chorus phrase to the same place in the last chorus, so it ends on the song's own final hit.
+
+`dayfilm.py` makes two versions from one timeline:
+
+| Version | File | Format |
+| --- | --- | --- |
+| Phone | `exports/day_reel.mp4` | 1080×1920 |
+| TV | `exports/day_tv.mp4` | 1920×1080, full screen. Nearly every clip is vertical, so each shot shows a band across it, placed on what is happening |
+
+Two things this film added to the privacy steps:
+
+- In crowded shots (a dozen children dancing), every candidate the detector scored 0.5 or more is blurred, except boxes far bigger than a face in that shot, which are always false hits and would smear the picture.
+- `detect.py` now refuses to save a scan that stopped before the end of the clip, because a short scan would leave the later frames unblurred.
+
 ## The picture ad: the new-family offer
 
 A single picture for a paid Meta campaign. The stained-glass classroom fills the frame, graded so lightly that it still reads as a photo. One white card, set like a modern app, carries the words:
@@ -248,6 +277,8 @@ uv pip install --python .venv/Scripts/python.exe -r requirements.txt
 .venv/Scripts/python.exe -I edits/verify.py                # the final privacy scan (name a video to scan the TV version)
 .venv/Scripts/python.exe -I edits/updates.py --stills 1 9 22  # the ad: check frames (add --feed or --tv for the other layouts)
 .venv/Scripts/python.exe -I edits/updates.py               # the ad in all three versions
+.venv/Scripts/python.exe -I edits/dayfilm.py --stills 1 9 22  # the day film: check frames (add --tv for the TV layout)
+.venv/Scripts/python.exe -I edits/dayfilm.py --all          # the day film, phone and TV (no flag: phone only; --tv: TV only)
 .venv/Scripts/python.exe -I edits/photos.py g02 g21 g18 IMG_8880_S  # the picture ad's photos, blurred where anyone is in them
 .venv/Scripts/python.exe -I edits/offer.py                 # the picture ad: feed, story and TV
 .venv/Scripts/python.exe -I edits/photos.py IMG_1294 IMG_1291 IMG_1286 IMG_1308 IMG_1310  # the new room's photos
@@ -273,8 +304,8 @@ The logo in `tools/fetch_assets.py` is the small one from the website. Put a lar
 
 - **Python** with NumPy, OpenCV (YuNet face detection, optical-flow slow motion, compositing) and Pillow (lettering and graphics, `pillow-heif` for iPhone photos)
 - **FFmpeg** for H.264/AAC encoding and two-pass EBU R128 loudness normalisation
-- **Fonts:** Instrument Serif for the big words and Inter Tight for small print (plus Manrope, Plus Jakarta Sans, Outfit, Sora, DM Sans, Fraunces, Bricolage Grotesque, Unbounded and Caveat for the offer samples), plus Crimson Pro Italic for the ad's closing line, all from Google Fonts (OFL). The ad's emoji come from Segoe UI Emoji, which ships with Windows.
-- **Music:** "Cinematic Corporate" by alex-morgan on [Pixabay](https://pixabay.com/music/corporate-cinematic-corporate-556231/) for "Nothing", and "Acoustic Upbeat" by OctoSound on [Pixabay](https://pixabay.com/music/happy-childrens-tunes-acoustic-upbeat-301015/) for the ad (Pixabay Content License). The brush, boom and chime sounds are made in `film.py` and `updates.py`.
+- **Fonts:** Instrument Serif for the big words and Inter Tight for small print (plus Manrope, Plus Jakarta Sans, Outfit, Sora, DM Sans, Fraunces, Bricolage Grotesque, Unbounded and Caveat for the offer samples), plus Crimson Pro Italic for the ad's closing line and Inter (the website's own typeface) for the day film, all from Google Fonts (OFL). The ad's emoji come from Segoe UI Emoji, which ships with Windows.
+- **Music:** "Cinematic Corporate" by alex-morgan on [Pixabay](https://pixabay.com/music/corporate-cinematic-corporate-556231/) for "Nothing", and "Acoustic Upbeat" by OctoSound on [Pixabay](https://pixabay.com/music/happy-childrens-tunes-acoustic-upbeat-301015/) for the ad, and "Children" by BombinSound on Pixabay (track 490552) for the day film (Pixabay Content License). Put the day film's song at `source/music/children_bombinsound_490552.mp3`. The brush, boom, chime, whoosh and pop sounds are made in `film.py`, `updates.py` and `dayfilm.py`.
 
 ## License
 

@@ -26,6 +26,8 @@ FILES = {
     "brand/fonts/BricolageGrotesque.ttf": f"{FONTS}/bricolagegrotesque/BricolageGrotesque%5Bopsz,wdth,wght%5D.ttf",
     # handwriting for the scrapbook sample (offer_modern.py)
     "brand/fonts/Caveat.ttf": f"{FONTS}/caveat/Caveat%5Bwght%5D.ttf",
+    # the website's own typeface, for the "day with us" film (dayfilm.py)
+    "brand/fonts/Inter.ttf": f"{FONTS}/inter/Inter%5Bopsz,wght%5D.ttf",
     "models/face_detection_yunet_2023mar.onnx":
         "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",
     "brand/logo.png": "https://tinystars.ca/assets/images/logo/logo.png",
